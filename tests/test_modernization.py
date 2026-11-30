@@ -185,6 +185,29 @@ def test_cancel_and_close(app_state, qtbot, monkeypatch):
     assert service.state["windowGeometry"]
 
 
+@pytest.mark.parametrize("accept", [True, False])
+def test_close_confirmation_when_last_job_finishes(app_state, qtbot, accept):
+    service, window = app_state
+    release = Event()
+    service.job("test-close", release.wait, 3)
+
+    def confirm(*_):
+        release.set()
+        qtbot.waitUntil(lambda: not service.jobs)
+        assert window.isVisible()
+        return accept
+
+    window.confirm = confirm
+    window.close()
+    if accept:
+        qtbot.waitUntil(lambda: not window.isVisible(), timeout=1000)
+        assert service.state["windowGeometry"]
+    else:
+        assert window.isVisible()
+        assert window.centralWidget().isEnabled()
+        assert not service.closing
+
+
 def test_real_disk_scan_install_toggle_and_history(app_state, qtbot, tmp_path):
     service, window = app_state
     game = tmp_path / "The Sims 4"

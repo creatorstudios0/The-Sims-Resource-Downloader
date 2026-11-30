@@ -1826,21 +1826,27 @@ class MainWindow(QMainWindow):
             self.health_label.setText(f"{findings} library findings" if findings else "No scan findings")
         else:
             self.health_label.setText("Library health · awaiting scan")
-        if self.closing and not self.s.jobs and not self.s.active and not self.s.lookups:
+        if self.closing and not self.has_background_work():
             QTimer.singleShot(0, self.close)
 
+    def has_background_work(self):
+        return bool(self.s.jobs or self.s.lookups or self.s.active)
+
     def closeEvent(self, event):
-        busy = self.s.jobs or self.s.lookups or self.s.active
-        if busy:
-            event.ignore()
-            if not self.closing and self.confirm(
+        if self.has_background_work():
+            if self.closing or not self.confirm(
                 "Close during active work", "Cancel active transfers and close after file operations finish?"
             ):
-                self.closing = True
-                self.s.request_close()
+                event.ignore()
+                return
+            self.closing = True
+            self.s.request_close()
+            # The confirmation dialog lets background completions reach the window.
+            if self.has_background_work():
+                event.ignore()
                 self.centralWidget().setEnabled(False)
                 self.inform("Closing after background operations finish…")
-            return
+                return
         self.s.state["windowGeometry"] = bytes(self.saveGeometry().toBase64()).decode()
         self.s.save()
         self.s.shutdown()
