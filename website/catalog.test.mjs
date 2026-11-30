@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import worker from "./dist/server/index.js";
 
 const req = (path, env) => worker.fetch(new Request("https://catalog.example" + path), env);
@@ -53,3 +54,48 @@ test("live provider keeps API keys server-side and respects distribution", async
   assert.deepEqual(live.items.map(item => item.file), [{ id: 11 }, null, null]);
   assert.equal((await (await req("/api/mods/42", env)).json()).file.id, 11);
 });
+
+for (const apache of [false, true]) {
+  test(`Discover detail keeps catalog filters (${apache ? "Apache" : "Worker"})`, async () => {
+    const script = await (await req("/assets/site.js")).text();
+    const filters = "q=soft+wave&creator=Marigold%26Co&category=Hair&page=2";
+    const resource = "soft-wave-hair";
+    const location = new URL(apache ? `https://catalog.example/preview/?${filters}` : `https://catalog.example/?${filters}`);
+    const item = { id: resource, name: "Soft Wave Hair", category: "Hair", creator: "Marigold&Co", sample: true };
+    const elements = new Map();
+    const element = id => {
+      if (!elements.has(id)) {
+        elements.set(id, {
+          value: "", innerHTML: "", children: [],
+          append(child) { this.children.push(child); },
+          setAttribute() {}, removeAttribute() {}, addEventListener() {},
+        });
+      }
+      return elements.get(id);
+    };
+    const context = {
+      location, URLSearchParams, AbortController,
+      history: { replaceState() {} },
+      document: {
+        body: { dataset: { host: apache ? "apache" : "", view: "browse", mode: "sample" } },
+        getElementById: element,
+        createElement: () => ({ dataset: {}, setAttribute() {} }),
+      },
+      fetch: async () => Response.json(apache ? Array(7).fill(item) : { items: [item], next: false }),
+    };
+    runInNewContext(script, context);
+    await new Promise(setImmediate);
+    const card = element("results").innerHTML.match(/class="card" href="([^"]+)"/);
+    assert.ok(card, "the second results page shows a resource");
+
+    context.location = new URL(card[1].replaceAll("&amp;", "&"), location);
+    context.document.body.dataset.view = "detail";
+    context.fetch = async () => Response.json(apache ? [item] : item);
+    runInNewContext(script, { ...context });
+    await new Promise(setImmediate);
+    const back = element("detail").innerHTML.match(/class="back" href="([^"]+)"/);
+    assert.ok(back);
+    const returned = new URL(back[1].replaceAll("&amp;", "&"), context.location);
+    assert.equal(returned.href, location.href + "#catalog");
+  });
+}

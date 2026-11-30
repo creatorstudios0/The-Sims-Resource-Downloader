@@ -1,3 +1,4 @@
+from collections import deque
 from concurrent.futures import Future
 import json
 import logging
@@ -9,6 +10,7 @@ import zipfile
 
 import pytest
 from PySide6.QtCore import QAbstractAnimation, QPoint, Qt
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QDialog, QMessageBox, QTableView
 
 import qt_services
@@ -611,6 +613,30 @@ def test_activity_filters_and_popup_preference(app_state):
     assert window.notifications.entries[0][2] == "A dependency needs attention"
     assert not window.toast_frame.isVisible()
 
+
+
+@pytest.mark.parametrize(("filter_level", "oldest_level"), [("Error", "ERROR"), ("Error", "INFO"), ("All levels", "ERROR")])
+def test_activity_preserves_selection_when_history_fills(app_state, filter_level, oldest_level):
+    _, window = app_state
+    console = window.activity_console
+    console.clear()
+    console.entries = deque(maxlen=3)
+    console.output.setMaximumBlockCount(console.entries.maxlen)
+    console.level.setCurrentText(filter_level)
+    console.append(oldest_level, "Old heading\nOld detail")
+    console.append("ERROR", "Keep this message")
+    console.append("INFO", "Hidden message")
+    console.output.moveCursor(QTextCursor.MoveOperation.Start)
+    assert console.output.find("Keep this message")
+
+    console.append("ERROR", "Newest message")
+
+    expected = ["Keep this message"]
+    if filter_level == "All levels":
+        expected.append("Hidden message")
+    expected.append("Newest message")
+    assert console.output.toPlainText().splitlines() == expected
+    assert console.output.textCursor().selectedText() == "Keep this message"
 
 
 def test_activity_retains_complete_multiline_events(app_state):

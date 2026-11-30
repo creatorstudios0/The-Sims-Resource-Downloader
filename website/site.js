@@ -9,7 +9,10 @@ const allCategories = ["All", "Hair", "Clothing", "Build & Buy", "Lots", "Househ
 const escaped = value => String(value ?? "").replace(/[&<>"']/g, char =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const plain = value => escaped(value || "Unknown");
-const route = id => (apache ? "?mod=" : "/mods/") + encodeURIComponent(id);
+function route(id, params = "") {
+  const base = (apache ? "?mod=" : "/mods/") + encodeURIComponent(id);
+  return escaped(base + (params ? (apache ? "&" : "?") + params : ""));
+}
 const catalogUrl = apache ? "./catalog.json" : "/api/catalog";
 let apacheCatalog;
 
@@ -103,7 +106,7 @@ if (isBrowse) {
         ? data.total.toLocaleString() + (data.total === 1 ? " resource" : " resources")
         : (data.items.length ? "Page " + page : "No matches on this page");
       const content = data.items.map(item =>
-        '<a class="card" href="' + route(item.id) + '"><div class="card-media">' +
+        '<a class="card" href="' + route(item.id, params) + '"><div class="card-media">' +
         image(item) + '<span class="category-tag">' + plain(item.category) + '</span></div><div class="card-body">' +
         '<h3 class="card-title">' + plain(item.name) + '</h3><p class="card-creator">' + plain(item.creator) + '</p>' +
         '<p class="card-summary">' + escaped(item.summary) + '</p>' +
@@ -150,7 +153,14 @@ if (isBrowse) {
   $("next").addEventListener("click", () => { page++; update(true); });
   update();
 } else {
-  const back = '<a class="back" href="' + (apache ? './#catalog' : '/#catalog') + '">Back to Discover</a>';
+  const detailParams = new URLSearchParams(location.search);
+  const browseParams = new URLSearchParams();
+  for (const key of ["q", "creator", "style", "pack", "category", "page"]) {
+    if (detailParams.has(key)) browseParams.set(key, detailParams.get(key));
+  }
+  const params = browseParams.toString();
+  const backUrl = (apache ? "./" : "/") + (params ? "?" + params : "") + "#catalog";
+  const back = '<a class="back" href="' + escaped(backUrl) + '">Back to Discover</a>';
   const loadDetail = apache ? detailApache(detailId) : get("/api/mods/" + encodeURIComponent(detailId));
 
   loadDetail.then(item => {
@@ -167,7 +177,7 @@ if (isBrowse) {
     const versions = item.files?.length
       ? '<details class="versions"><summary>Recent files</summary><ul>' + item.files.map(file => '<li>' + escaped(file) + '</li>').join("") + '</ul></details>' : "";
     const deps = item.dependencies?.length
-      ? item.dependencies.filter(validId).map(id => '<a href="' + route(id) + '">CurseForge resource ' + id + '</a>').join(", ")
+      ? item.dependencies.filter(validId).map(id => '<a href="' + route(id, params) + '">CurseForge resource ' + id + '</a>').join(", ")
       : item.dependencies ? "None listed" : "Unknown";
     const preview = item.sample ? '<p class="preview-note">Sample preview · fictional listing</p>' : "";
     const note = item.sample ? "This sample illustrates the install flow. No download is available."
