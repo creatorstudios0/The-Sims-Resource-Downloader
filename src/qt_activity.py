@@ -67,16 +67,34 @@ class ActivityConsole(QWidget):
         cursor.insertText(display_text.replace("\n", "\u2028"), style)
 
     def append(self, level, text):
-        at_capacity = len(self.entries) == self.entries.maxlen
+        evict_visible = (
+            len(self.entries) == self.entries.maxlen
+            and self.matches(*self.entries[0])
+        )
         self.entries.append((level, text))
-        if at_capacity and (self.search.text() or self.level.currentIndex()):
-            self.rebuild()
-        elif self.matches(level, text):
+        append_visible = self.matches(level, text)
+        if evict_visible or append_visible:
             bar = self.output.verticalScrollBar()
             follow = bar.value() == bar.maximum()
             cursor = QTextCursor(self.output.document())
-            cursor.movePosition(QTextCursor.MoveOperation.End)
-            self.insert(cursor, level, text)
+            if evict_visible:
+                if self.output.blockCount() == 1:
+                    cursor.select(QTextCursor.SelectionType.Document)
+                else:
+                    cursor.movePosition(QTextCursor.MoveOperation.NextBlock, QTextCursor.MoveMode.KeepAnchor)
+                cursor.removeSelectedText()
+            if append_visible:
+                selection = self.output.textCursor()
+                anchor, position = selection.anchor(), selection.position()
+                cursor.movePosition(QTextCursor.MoveOperation.End)
+                self.insert(cursor, level, text)
+                # Qt extends a selection ending at the insertion point.
+                if anchor != position:
+                    scroll = bar.value()
+                    selection.setPosition(anchor)
+                    selection.setPosition(position, QTextCursor.MoveMode.KeepAnchor)
+                    self.output.setTextCursor(selection)
+                    bar.setValue(scroll)
             if follow:
                 bar.setValue(bar.maximum())
         self.update_summary()
