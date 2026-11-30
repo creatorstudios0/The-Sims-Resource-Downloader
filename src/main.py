@@ -3,7 +3,9 @@ from TSRUrl import TSRUrl
 from TSRDownload import TSRDownload
 from logger import logger
 from exceptions import *
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from TSRSession import TSRSession
 from branding import logStartupBanner
 from config import CONFIG, CURRENT_DIR
@@ -22,19 +24,17 @@ def processTarget(url: TSRUrl, tsrdlsession: str, downloadPath: str):
         return url, False
 
 
-def callback(future):
-    result = future.result()
-    if result is None:
+def finish_downloads():
+    # Only the console loop changes queue state and writes its snapshot.
+    finished = [item_id for item_id, future in runningDownloads.items() if future.done()]
+    if not finished:
         return
-    url, success = result
-    logger.debug(f"Removing {url.itemId} from queue")
-    runningDownloads.remove(url.itemId)
-    if success:
-        sessionStats["downloaded"] += 1
-    else:
-        sessionStats["failed"] += 1
+    for item_id in finished:
+        _, success = runningDownloads.pop(item_id).result()
+        logger.debug(f"Removing {item_id} from queue")
+        sessionStats["downloaded" if success else "failed"] += 1
     updateUrlFile()
-    if len(runningDownloads) == 0:
+    if not runningDownloads:
         logger.info(
             f"All downloads completed. "
             f"Session total: {sessionStats['downloaded']} downloaded, "
@@ -44,22 +44,28 @@ def callback(future):
 
 def updateUrlFile():
     logger.debug(f"Updating URL file")
-    if CONFIG["saveDownloadQueue"]:
-        with open(CURRENT_DIR + "/urls.txt", "w") as f:
-            f.write(
-                "\n".join(
-                    [
-                        DETAILS_URL + str(item_id)
-                        for item_id in [*runningDownloads, *downloadQueue, *vipItemIds]
-                    ]
-                )
-            )
+    if not CONFIG["saveDownloadQueue"]:
+        return
+    target = Path(CURRENT_DIR) / "urls.txt"
+    urls = "\n".join(DETAILS_URL + str(item_id) for item_id in [*runningDownloads, *downloadQueue, *vipItemIds])
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent,
+                                prefix=".console-queue-", suffix=".tmp", delete=False) as output:
+            temporary = Path(output.name)
+            output.write(urls)
+            output.flush()
+            os.fsync(output.fileno())
+        temporary.replace(target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
     DETAILS_URL = "https://www.thesimsresource.com/downloads/details/id/"
     lastPastedText = ""
-    runningDownloads: list[int] = []
+    runningDownloads: dict[int, Future] = {}
     downloadQueue: list[int] = []
     vipItemIds: list[int] = []
     sessionStats = {"downloaded": 0, "failed": 0}
@@ -88,7 +94,7 @@ if __name__ == "__main__":
             logger.info("Saved TSR download session is valid")
 
     if os.path.exists(CURRENT_DIR + "/urls.txt") and CONFIG["saveDownloadQueue"]:
-        with open(CURRENT_DIR + "/urls.txt", "r") as f:
+        with open(CURRENT_DIR + "/urls.txt", encoding="utf-8-sig") as f:
             urls_content = f.read()
         for url in urls_content.split("\n"):
             if not url.strip():
@@ -113,6 +119,7 @@ if __name__ == "__main__":
     executor = ThreadPoolExecutor(max_workers=CONFIG["maxActiveDownloads"])
     try:
         while True:
+            finish_downloads()
             try:
                 pastedText = clipboard.paste()
             except Exception:
@@ -124,16 +131,14 @@ if __name__ == "__main__":
                         break
 
                     url = TSRUrl(DETAILS_URL + str(item_id))
-                    runningDownloads.append(url.itemId)
-                    downloadQueue.remove(url.itemId)
                     logger.info(f"Moved {url.url} from queue to downloading")
-                    future = executor.submit(
+                    runningDownloads[url.itemId] = executor.submit(
                         processTarget,
                         url,
                         session.tsrdlsession,
                         CONFIG["downloadDirectory"],
                     )
-                    future.add_done_callback(callback)
+                    downloadQueue.remove(url.itemId)
 
                     if len(downloadQueue) == 0:
                         logger.info("Queue is now empty")
@@ -193,14 +198,12 @@ if __name__ == "__main__":
                             )
                             downloadQueue.append(req_url.itemId)
                         else:
-                            runningDownloads.append(req_url.itemId)
-                            future = executor.submit(
+                            runningDownloads[req_url.itemId] = executor.submit(
                                 processTarget,
                                 req_url,
                                 session.tsrdlsession,
                                 CONFIG["downloadDirectory"],
                             )
-                            future.add_done_callback(callback)
                     updateUrlFile()
 
             time.sleep(0.5)
@@ -208,4 +211,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         logger.info("Shutting down... waiting for active downloads to finish.")
         executor.shutdown(wait=True)
+        finish_downloads()
         logger.info("All downloads finished. Goodbye!")
