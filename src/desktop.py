@@ -210,8 +210,12 @@ class DesktopApp:
             if not value:
                 label.configure(text="Folder not detected")
                 continue
-            path = Path(value) / child
+            path = self.game_subfolder(value, child)
             label.configure(text=str(path) + ("" if path.is_dir() else "  ·  Folder not found"))
+
+    def game_subfolder(self, game, folder):
+        custom_mods = self.settings.get("mods")
+        return Path(custom_mods) if folder == "Mods" and custom_mods else Path(game) / folder
 
     @staticmethod
     def browse_path(variable):
@@ -223,7 +227,7 @@ class DesktopApp:
 
     def open_game_subfolder(self, folder):
         value = self.game_var.get().strip()
-        path = Path(value) / folder
+        path = self.game_subfolder(value, folder)
         if value and path.is_dir():
             os.startfile(str(path))
         else:
@@ -599,8 +603,17 @@ class DesktopApp:
 
     def import_links(self):
         path = filedialog.askopenfilename(filetypes=[("Link list", "*.txt")])
-        if path:
-            self.review_text(Path(path).read_text(encoding="utf-8-sig"))
+        if not path:
+            return
+        try:
+            text = Path(path).read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError:
+            messagebox.showerror("Import link list", "Save the link list as UTF-8 text and try again.")
+            return
+        except OSError as error:
+            messagebox.showerror("Import link list", str(error))
+            return
+        self.review_text(text)
 
     def select_game(self):
         self.tabs.select(self.settings_tab)
@@ -615,7 +628,7 @@ class DesktopApp:
             self.select_game()
             return
         try:
-            plan = install_plan(item["path"], game.resolve())
+            plan = install_plan(item["path"], game.resolve(), self.settings.get("mods") or None)
         except Exception as error:
             messagebox.showerror("Install preview", str(error))
             return
