@@ -29,6 +29,26 @@ test("sample details never hand off a file, invalid queries return an error", as
   assert.match(await (await req("/mods/ivybrook-cottage")).text(), /data-view="detail"/);
 });
 
+test("live pagination includes the final partial page inside the result limit", async t => {
+  const env = { CURSEFORGE_API_KEY: "private-key" };
+  const pages = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    pages.push([url.searchParams.get("index"), url.searchParams.get("pageSize")]);
+    return Response.json({ data: [], pagination: { totalCount: 12000 } });
+  });
+
+  const penultimate = await req("/api/catalog?page=1666", env);
+  assert.equal(penultimate.status, 200);
+  assert.equal((await penultimate.json()).next, true);
+
+  const last = await req("/api/catalog?page=1667", env);
+  assert.equal(last.status, 200);
+  assert.equal((await last.json()).next, false);
+  assert.equal((await req("/api/catalog?page=1668", env)).status, 400);
+  assert.deepEqual(pages, [["9990", "6"], ["9996", "4"]]);
+});
+
+
 test("live provider keeps API keys server-side and respects distribution", async t => {
   const allowed = { id: 42, gameId: 781, name: "Example", categories: [{ name: "Hair" }],
     latestFiles: [{ id: 11, fileName: "hair.package", isAvailable: true, downloadUrl: "https://mediafilez.forgecdn.net/file" }],
