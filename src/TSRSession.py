@@ -40,7 +40,7 @@ class TSRSession:
         )
 
     def __isValidSessionId(self, sessionId: str) -> bool:
-        logger.debug(f"Checking if SessionId: {sessionId} is valid")
+        logger.debug("Checking the saved TSR session")
         try:
             self.__getTSRDLTicketCookie()
             r = self.session.get(
@@ -52,7 +52,7 @@ class TSRSession:
                 r.url == "https://www.thesimsresource.com/downloads/download/itemId/1646133"
             )
         except requests.exceptions.RequestException as e:
-            logger.warning(f"Session validation failed due to network error: {e}")
+            logger.warning("TSR session validation failed (%s).", type(e).__name__)
             return False
 
     def __getTSRDLTicketCookie(self) -> str:

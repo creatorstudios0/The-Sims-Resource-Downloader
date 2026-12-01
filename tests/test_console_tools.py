@@ -63,5 +63,22 @@ def test_console_starts_with_optional_tsr_session(tmp_path, monkeypatch, saved, 
     assert (tmp_path / "session").read_bytes() == saved
 
 
+@pytest.mark.parametrize("request_fails", [False, True])
+def test_console_validation_keeps_saved_session_out_of_logs(monkeypatch, caplog, request_fails):
+    session_value = "private-test-session"
+    client = Mock()
+    client.get.return_value.cookies = {}
+    client.get.return_value.url = "https://www.thesimsresource.com/downloads/download/itemId/1646133"
+    if request_fails:
+        client.get.side_effect = [client.get.return_value, TSRSession.requests.exceptions.InvalidHeader(session_value)]
+    monkeypatch.setattr(TSRSession.requests, "Session", lambda: client)
+
+    with caplog.at_level("DEBUG", logger=TSRSession.logger.name):
+        assert TSRSession.TSRSession(session_value).tsrdlsession == ("" if request_fails else session_value)
+
+    assert client.get.call_args.kwargs["cookies"] == {"tsrdlsession": session_value}
+    assert session_value not in caplog.text
+
+
 if __name__ == "__main__":
     unittest.main()
