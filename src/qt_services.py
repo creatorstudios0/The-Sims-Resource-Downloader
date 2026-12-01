@@ -15,6 +15,7 @@ import sys
 import requests
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
+from TSRSession import read_saved_session
 from config import CONFIG, CURRENT_DIR, PROJECT_DIR
 import curseforge
 from game_recovery import backup_content, read_patch
@@ -418,11 +419,7 @@ class LibraryService(QObject):
                 self.submit(self.transfer_pool, "download", key, curseforge.download, item["curseforge_file"],
                             self.settings["downloads"], progress, self.settings["organize"], token)
             else:
-                session_file = SESSION_DIR / "session"
-                try:
-                    session = session_file.read_text(encoding="utf-8-sig").strip() if session_file.is_file() else ""
-                except OSError:
-                    session = ""
+                session = read_saved_session(SESSION_DIR / "session")
                 item.update(status="Downloading", detail="Requesting TSR ticket")
                 self.submit(self.transfer_pool, "download", key, fetch_item, item["url"], session,
                             self.settings["downloads"], progress, self.settings["organize"], token, self.settings["attempts"])

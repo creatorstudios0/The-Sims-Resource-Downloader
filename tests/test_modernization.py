@@ -131,6 +131,34 @@ def test_import_dependencies_progress_retry_and_pause(app_state, qtbot, monkeypa
 
 
 
+@pytest.mark.parametrize(("saved", "expected"), [
+    (b"\x81", ""),
+    (b"\xef\xbb\xbf sample-session \r\n", "sample-session"),
+])
+def test_desktop_queue_reads_optional_tsr_session(qtbot, tmp_path, monkeypatch, saved, expected):
+    (tmp_path / "session").write_bytes(saved)
+    monkeypatch.setattr(qt_services, "SESSION_DIR", tmp_path)
+    monkeypatch.setattr(qt_services, "detect_game", lambda: None)
+    service = LibraryService(tmp_path / "desktop-state.json")
+    service.settings["auto_scan"] = False
+
+    def transfer(url, session, destination, progress, organize, cancel, attempts):
+        assert session == expected
+        return {"path": str(tmp_path / "download.package"), "status": "Complete", "detail": ""}
+
+    monkeypatch.setattr(qt_services, "fetch_item", transfer)
+    try:
+        service.import_text(URL, lookup=False)
+        service.queue(["123"])
+        qtbot.waitUntil(lambda: service.items["123"]["status"] in {"Complete", "Download failed"})
+
+        assert service.items["123"]["status"] == "Complete"
+        assert not service.active
+    finally:
+        service.request_close()
+        service.shutdown()
+
+
 def test_remove_selected_keeps_download_that_starts_during_confirmation(app_state, monkeypatch):
     service, window = app_state
     service.import_text(f"{URL} {URL[:-3]}124 {URL[:-3]}125", lookup=False)

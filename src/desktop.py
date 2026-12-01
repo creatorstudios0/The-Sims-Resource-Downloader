@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from uuid import uuid4
 import webbrowser
 
+from TSRSession import read_saved_session
 from config import CONFIG, CURRENT_DIR, PROJECT_DIR
 from desktop_data import DETAILS, fetch_item, inspect_item, parse_url, save_json
 from exceptions import InvalidURL
@@ -501,8 +502,7 @@ class DesktopApp:
                     continue
                 self.active.add(key)
                 item.update(status="Downloading", detail="Requesting ticket")
-                session = SESSION_DIR / "session"
-                session_id = session.read_text(encoding="utf-8").strip() if session.exists() else ""
+                session_id = read_saved_session(SESSION_DIR / "session")
                 self.schedule(self.transfers, key, "download", fetch_item, item["url"], session_id,
                               self.settings["downloads"],
                               lambda *values, item_key=key: self.events.put(("progress", item_key, values)),

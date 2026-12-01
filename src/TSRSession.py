@@ -1,7 +1,20 @@
 from __future__ import annotations
+from pathlib import Path
+
 import requests
 from typing import Optional
 from logger import logger
+
+
+def read_saved_session(path: Path) -> str:
+    """Read the optional session without blocking fresh TSR tickets on file errors."""
+    try:
+        return path.read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:
+        return ""
+    except (OSError, UnicodeDecodeError):
+        logger.warning("Could not read the saved TSR session. Downloads will use fresh tickets.")
+        return ""
 
 
 class TSRSession:
