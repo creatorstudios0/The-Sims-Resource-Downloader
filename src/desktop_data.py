@@ -9,6 +9,7 @@ import re
 import requests
 
 from exceptions import InvalidURL
+from logger import logger
 from TSRUrl import TSRUrl
 from desktop_transfer import DesktopTSRDownload
 from download_organizer import getDownloadCategory
@@ -41,6 +42,28 @@ def parse_url(value):
     if not valid_path:
         raise InvalidURL(value)
     return TSRUrl(f"https://{parsed.netloc}{parsed.path}")
+
+
+def read_legacy_queue(path):
+    """Return readable saved queue lines, or None so a failed read can be retried."""
+    try:
+        saved = path.read_bytes()
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        logger.warning("Could not read the legacy download queue: %s", error)
+        return None
+
+    lines = []
+    skipped = 0
+    for line in saved.splitlines():
+        try:
+            lines.append(line.decode("utf-8-sig"))
+        except UnicodeDecodeError:
+            skipped += 1
+    if skipped:
+        logger.warning("Skipped %d unreadable lines in the legacy download queue.", skipped)
+    return lines
 
 
 def save_json(path, value):

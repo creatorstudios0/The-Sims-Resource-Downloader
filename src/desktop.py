@@ -12,7 +12,7 @@ from uuid import uuid4
 import webbrowser
 
 from config import CONFIG, CURRENT_DIR, PROJECT_DIR
-from desktop_data import DETAILS, fetch_item, inspect_item, parse_url, save_json
+from desktop_data import DETAILS, fetch_item, inspect_item, parse_url, read_legacy_queue, save_json
 from exceptions import InvalidURL
 from sims_install import install, install_plan, verify_record
 from windows_folders import app_data, default_downloads, detect_game
@@ -305,13 +305,15 @@ class DesktopApp:
         path = SESSION_DIR / "urls.txt"
         if self.state.get("legacyImported"):
             return
-        if path.exists():
-            for line in path.read_text(encoding="utf-8").splitlines():
-                try:
-                    item = parse_url(line)
-                except (ValueError, InvalidURL):
-                    continue
-                self.add_item(str(item.itemId), line)
+        lines = read_legacy_queue(path)
+        if lines is None:
+            return
+        for line in lines:
+            try:
+                item = parse_url(line)
+            except (ValueError, InvalidURL):
+                continue
+            self.add_item(str(item.itemId), item.url)
         self.state["legacyImported"] = True
         self.persist()
 
