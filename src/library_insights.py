@@ -51,11 +51,18 @@ def scan_inventory(mods, tray=None, max_files=MAX_FILES):
     bytes_total = 0
     disabled_count = 0
     truncated = False
+
+    def warn_unreadable_directory(error):
+        if error.filename:
+            warnings.append(f"Cannot read folder {error.filename}: {error.strerror}")
+        else:
+            warnings.append(f"Cannot read folder: {error}")
+
     for label, root in roots:
         if not root.is_dir() or root.is_symlink() or _is_junction(root):
             warnings.append(f"{label} folder is unavailable or unsafe: {root}")
             continue
-        for directory, children, files in os.walk(root, followlinks=False):
+        for directory, children, files in os.walk(root, onerror=warn_unreadable_directory, followlinks=False):
             children[:] = [child for child in children if not (
                 (Path(directory) / child).is_symlink() or
                 _is_junction(Path(directory) / child))]
