@@ -978,9 +978,14 @@ class MainWindow(QMainWindow):
             if key not in managed_paths and not file["item"] and file["size"] is not None:
                 category = current.get(self.category_key(file))
                 records[key] = dict(file, origin="scan", category=category or file["category"], inferred=not category)
+        added = records.keys() - self.library_entries.keys()
         self.library_entries = records
         for removed in self.library_model.icons.keys() - records.keys():
             self.library_model.set_icon(removed, None)
+        for key in added:
+            image = self.thumbnails.get(records[key].get("item"))
+            if image is not None:
+                self.library_model.set_icon(key, QIcon(image))
         query = self.search.text().strip().casefold()
         category = self.category_filter.currentText()
         categories = ["All categories", *sorted({record.get("category", "Other") for record in records.values()})]
@@ -1056,13 +1061,13 @@ class MainWindow(QMainWindow):
             return
         self.detail_title.setText(record["name"])
         item_key = record.get("item")
+        if item_key:
+            self.request_thumbnail(item_key)
         image = self.thumbnails.get(item_key)
         if image:
             self.detail_image.setPixmap(image.scaled(208, 126, Qt.AspectRatioMode.KeepAspectRatio,
                                                       Qt.TransformationMode.SmoothTransformation))
             self.detail_image.show()
-        elif item_key:
-            self.request_thumbnail(item_key)
         self.enable_button.setText("Restore file" if record.get("disabled") else "Quarantine file")
         self.detail.setText("\n\n".join([
             f"Creator  {record.get('creator') or 'Unknown'}",

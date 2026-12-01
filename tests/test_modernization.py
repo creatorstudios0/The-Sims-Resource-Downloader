@@ -9,7 +9,7 @@ import zipfile
 
 import pytest
 from PySide6.QtCore import QAbstractAnimation, QBuffer, QIODevice, QPoint, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QDialog, QMessageBox, QTableView
 
 import qt_services
@@ -350,6 +350,28 @@ def test_new_thumbnails_load_after_many_previews(app_state, qtbot, monkeypatch, 
         window.request_thumbnail("0")
         qtbot.waitUntil(lambda: job.call_count == 130)
         assert job.call_args.args[0] == "thumbnail:0"
+
+
+def test_library_list_reuses_the_download_queue_thumbnail(app_state, tmp_path, monkeypatch):
+    service, window = app_state
+    item = service.items["123"] = {
+        "name": "Example mod", "url": URL, "status": "Downloading",
+    }
+    service.publish(persist=False)
+    image = QPixmap(8, 8)
+    image.fill(Qt.GlobalColor.blue)
+    monkeypatch.setattr(window, "decode_thumbnail", lambda _: image)
+    window.job_done("thumbnail:123", (b"image", None))
+    assert "123" in window.queue_model.icons
+
+    path = tmp_path / "example.package"
+    path.write_bytes(b"mod")
+    item.update(status="Complete", path=str(path))
+    service.publish(persist=False)
+
+    row = window.library_model.index(window.library_model.indices["123"], 0)
+    glyph = row.data(Qt.ItemDataRole.DecorationRole)
+    assert glyph is not None and not glyph.isNull()
 
 
 def test_console_shows_background_activity(app_state, qtbot, caplog):
