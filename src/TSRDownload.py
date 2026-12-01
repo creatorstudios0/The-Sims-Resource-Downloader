@@ -117,12 +117,14 @@ class TSRDownload:
         # Probe request: read Content-Disposition for filename without consuming the body.
         # Uses self.session so auth cookies are sent (fixes the previous unauthenticated call).
         probe = self.session.get(downloadUrl, stream=True, timeout=REQUEST_TIMEOUT)
-        probe.raise_for_status()
-        match = re.search(
-            r'(?<=filename=").+(?=")',
-            probe.headers.get("Content-Disposition", ""),
-        )
-        probe.close()
+        try:
+            probe.raise_for_status()
+            match = re.search(
+                r'(?<=filename=").+(?=")',
+                probe.headers.get("Content-Disposition", ""),
+            )
+        finally:
+            probe.close()
         if not match:
             raise ValueError(
                 f"Could not determine filename from download URL: {downloadUrl}"
@@ -188,7 +190,7 @@ class TSRDownload:
                     downloaded += len(chunk)
                     _print_progress(fileName, downloaded, total)
 
-            if rangeEnd is not None and downloaded != total:
+            if not downloaded or (total and downloaded != total):
                 raise ValueError(f"Download is incomplete ({downloaded} of {total} bytes)")
 
         # Final progress line — ensure 100% is shown, then move to a new line
