@@ -1,5 +1,6 @@
 from __future__ import annotations
 import os, zipfile
+import re
 from pathlib import Path
 from config import CONFIG
 from logger import logger
@@ -27,9 +28,11 @@ MOD_KEYWORDS = {
         "clothes",
         "clothing",
         "dress",
+        "dresses",
         "eye",
         "eyebrow",
         "eyelash",
+        "eyelashes",
         "face",
         "hair",
         "lip",
@@ -112,10 +115,10 @@ def move_with_unique_name(source: Path, destination: Path) -> Path:
 def getDownloadCategory(filePath: str) -> tuple[str, str]:
     fileNames = [os.path.basename(filePath), *_getArchiveFileNames(filePath)]
     extensions = {os.path.splitext(name)[1].lower() for name in fileNames}
-    searchableText = " ".join(fileNames).lower()
+    searchableText = " ".join(fileNames)
 
     if extensions & TRAY_EXTENSIONS:
-        return "Tray Files", _getTraySubcategory(extensions, searchableText)
+        return "Tray Files", _getTraySubcategory(extensions, searchableText.lower())
 
     if extensions & MOD_EXTENSIONS:
         return "Mod Files", _getModSubcategory(extensions, searchableText)
@@ -159,8 +162,11 @@ def _getModSubcategory(extensions: set[str], searchableText: str) -> str:
     if ".ts4script" in extensions:
         return "Script Mods"
 
+    # Treat separators and camel case as word boundaries in mod filenames.
+    text = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", searchableText)
+    words = set(re.findall(r"[^\W\d_]+", text.lower()))
     for category, keywords in MOD_KEYWORDS.items():
-        if _hasKeyword(searchableText, keywords):
+        if any(keyword in words or keyword + "s" in words for keyword in keywords):
             return category
 
     return "Package Mods"
