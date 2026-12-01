@@ -1,7 +1,20 @@
 from __future__ import annotations
+from pathlib import Path
+
 import requests
 from typing import Optional
 from logger import logger
+
+
+def read_saved_session(path: Path) -> str:
+    """Read the optional session without blocking fresh TSR tickets on file errors."""
+    try:
+        return path.read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:
+        return ""
+    except (OSError, UnicodeDecodeError):
+        logger.warning("Could not read the saved TSR session. Downloads will use fresh tickets.")
+        return ""
 
 
 class TSRSession:
@@ -27,7 +40,7 @@ class TSRSession:
         )
 
     def __isValidSessionId(self, sessionId: str) -> bool:
-        logger.debug(f"Checking if SessionId: {sessionId} is valid")
+        logger.debug("Checking the saved TSR session")
         try:
             self.__getTSRDLTicketCookie()
             r = self.session.get(
@@ -39,7 +52,7 @@ class TSRSession:
                 r.url == "https://www.thesimsresource.com/downloads/download/itemId/1646133"
             )
         except requests.exceptions.RequestException as e:
-            logger.warning(f"Session validation failed due to network error: {e}")
+            logger.warning("TSR session validation failed (%s).", type(e).__name__)
             return False
 
     def __getTSRDLTicketCookie(self) -> str:

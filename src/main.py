@@ -4,7 +4,8 @@ from TSRDownload import TSRDownload
 from logger import logger
 from exceptions import *
 from concurrent.futures import ThreadPoolExecutor
-from TSRSession import TSRSession
+from TSRSession import TSRSession, read_saved_session
+from pathlib import Path
 from branding import logStartupBanner
 from config import CONFIG, CURRENT_DIR
 import clipboard, time, os
@@ -75,16 +76,13 @@ if __name__ == "__main__":
     logger.info(f'Download directory: {CONFIG["downloadDirectory"]}')
 
     session = None
-    sessionId = None
-    if os.path.exists(CURRENT_DIR + "/session"):
-        with open(CURRENT_DIR + "/session", "r") as f:
-            sessionId = f.read()
+    session_file = Path(CURRENT_DIR) / "session"
+    sessionId = read_saved_session(session_file)
 
     while session is None:
         session = TSRSession(sessionId)
         if hasattr(session, "tsrdlsession") and session.tsrdlsession != "":
-            with open(CURRENT_DIR + "/session", "w") as f:
-                f.write(session.tsrdlsession)
+            session_file.write_text(session.tsrdlsession, encoding="utf-8")
             logger.info("Saved TSR download session is valid")
 
     if os.path.exists(CURRENT_DIR + "/urls.txt") and CONFIG["saveDownloadQueue"]:
