@@ -1,8 +1,9 @@
 """Build a clean portable CreatorStudios console ZIP from repository source."""
+from hashlib import file_digest
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile
 import argparse
-import hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCUMENTS = ("README.md", "LICENSE", "NOTICE.md", "CHANGELOG.md", "requirements.txt", "requirements-console.txt", "start.bat", "Run Console.bat")
@@ -22,13 +23,24 @@ def collect(root):
 
 def build(output, root=ROOT):
     output = Path(output)
+    files = collect(root)
     output.parent.mkdir(parents=True, exist_ok=True)
     prefix = f"CreatorStudios-Sims4-Console-{CONSOLE_VERSION}"
-    with ZipFile(output, "w", ZIP_DEFLATED, compresslevel=9) as archive:
-        for path in collect(root):
-            archive.write(path, f"{prefix}/{path.relative_to(root).as_posix()}")
-        archive.writestr(f"{prefix}/.version", f"v{CONSOLE_VERSION}\n")
-    sha = hashlib.sha256(output.read_bytes()).hexdigest()
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w+b", dir=output.parent, prefix=".console-", suffix=".tmp",
+                                delete=False) as staging:
+            temporary = Path(staging.name)
+            with ZipFile(staging, "w", ZIP_DEFLATED, compresslevel=9) as archive:
+                for path in files:
+                    archive.write(path, f"{prefix}/{path.relative_to(root).as_posix()}")
+                archive.writestr(f"{prefix}/.version", f"v{CONSOLE_VERSION}\n")
+            staging.seek(0)
+            sha = file_digest(staging, "sha256").hexdigest()
+        temporary.replace(output)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
     return output, sha
 
 
