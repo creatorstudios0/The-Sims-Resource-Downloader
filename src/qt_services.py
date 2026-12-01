@@ -18,7 +18,7 @@ from PySide6.QtCore import QObject, Qt, Signal, Slot
 from config import CONFIG, CURRENT_DIR, PROJECT_DIR
 import curseforge
 from game_recovery import backup_content, read_patch
-from desktop_data import fetch_item, inspect_item, parse_url, save_json
+from desktop_data import fetch_item, inspect_item, parse_url, read_legacy_queue, save_json
 from download_organizer import getDownloadCategory, MOD_EXTENSIONS
 from exceptions import InvalidURL
 from logger import logger
@@ -269,10 +269,11 @@ class LibraryService(QObject):
             if detected:
                 self.state["game"] = str(detected)
         if not self.state.get("legacyImported"):
-            legacy = SESSION_DIR / "urls.txt"
-            if legacy.is_file():
-                self.import_text(legacy.read_text(encoding="utf-8-sig"), lookup=False)
-            self.state["legacyImported"] = True
+            lines = read_legacy_queue(SESSION_DIR / "urls.txt")
+            if lines:
+                self.import_text("\n".join(lines), lookup=False)
+            if lines is not None:
+                self.state["legacyImported"] = True
         self.save()
 
     def load_state(self, state):

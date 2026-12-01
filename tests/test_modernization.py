@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox, QTableView
 
 import qt_services
 import curseforge
+import desktop
 from desktop_qt import MainWindow
 from desktop_data import parse_url
 from qt_services import LibraryService, scan_files
@@ -442,6 +443,61 @@ def test_migration_preserves_classic_data(tmp_path, qapp, monkeypatch):
     assert service.batches == original["installs"]
     assert service.history_rows()[0]["date"] == ""
     service.shutdown()
+
+
+@pytest.fixture(params=["desktop", "classic"])
+def import_legacy_desktop_queue(request, tmp_path, qapp, monkeypatch):
+    monkeypatch.setattr(qt_services, "detect_game", lambda: None)
+    monkeypatch.setattr(qt_services, "SESSION_DIR", tmp_path)
+    monkeypatch.setattr(desktop, "SESSION_DIR", tmp_path)
+
+    def run():
+        if request.param == "classic":
+            app = desktop.DesktopApp.__new__(desktop.DesktopApp)
+            app.state = {}
+            app.items = app.state.setdefault("items", {})
+            app.persist = lambda: None
+            app.import_legacy_queue()
+            return app.state
+        service = LibraryService(tmp_path / "desktop-state.json")
+        try:
+            return service.state
+        finally:
+            service.shutdown()
+
+    return run
+
+
+def test_legacy_desktop_queue_recovers_valid_lines(tmp_path, import_legacy_desktop_queue):
+    queue = tmp_path / "urls.txt"
+    next_url = URL.removesuffix("123") + "456"
+    original = b"\xef\xbb\xbf " + URL.encode() + b"\r\n" + b"\xff\r\n" + next_url.encode() + b"\n"
+    queue.write_bytes(original)
+
+    state = import_legacy_desktop_queue()
+
+    assert state["legacyImported"]
+    assert {key: item["url"] for key, item in state["items"].items()} == {"123": URL, "456": next_url}
+    assert queue.read_bytes() == original
+
+
+def test_legacy_desktop_queue_can_retry_after_read_failure(tmp_path, import_legacy_desktop_queue, monkeypatch):
+    queue = tmp_path / "urls.txt"
+    queue.write_text(URL, encoding="utf-8")
+    original_open = Path.open
+
+    def open_path(path, *args, **kwargs):
+        if path == queue:
+            raise PermissionError("The saved queue is temporarily unavailable.")
+        return original_open(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", open_path)
+        state = import_legacy_desktop_queue()
+        assert not state.get("legacyImported")
+        assert state["items"] == {}
+
+    assert import_legacy_desktop_queue()["items"]["123"]["url"] == URL
 
 
 def test_engine_file_request_and_validated_resume(tmp_path, monkeypatch):
