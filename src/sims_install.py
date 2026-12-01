@@ -1,14 +1,14 @@
 """Preview and install supported Sims 4 files without overwriting game files."""
 from contextlib import ExitStack
 from hashlib import file_digest
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from tempfile import NamedTemporaryFile
 import os
 import re
 import shutil
 import zipfile
 
-from download_organizer import MOD_EXTENSIONS, TRAY_EXTENSIONS
+from download_organizer import MOD_EXTENSIONS, TRAY_EXTENSIONS, zip_content_name
 
 SUPPORTED = MOD_EXTENSIONS | TRAY_EXTENSIONS
 
@@ -32,20 +32,19 @@ def install_plan(source, game, mods=None):
     if source.suffix.lower() == ".zip":
         with zipfile.ZipFile(source) as archive:
             members = [
-                (entry, entry.file_size)
+                (entry, name, entry.file_size)
                 for entry in archive.infolist()
-                if not entry.is_dir() and Path(entry.filename).suffix.lower() in SUPPORTED
+                if (name := zip_content_name(entry)) and Path(name).suffix.lower() in SUPPORTED
             ]
     elif source.suffix.lower() in SUPPORTED:
-        members = [(None, source.stat().st_size)]
+        members = [(None, source.name, source.stat().st_size)]
     else:
         raise ValueError("Install supports ZIP, package, script and Tray files.")
     if not members:
         raise ValueError("No supported Sims 4 files were found.")
     plan = []
     seen = set()
-    for member, size in members:
-        name = PureWindowsPath(member.filename).name if member else source.name
+    for member, name, size in members:
         validate_filename(name)
         folder = "Tray" if Path(name).suffix.lower() in TRAY_EXTENSIONS else "Mods"
         root = Path(mods).resolve() if mods and folder == "Mods" else game.resolve() / folder
