@@ -34,6 +34,10 @@ ACCENT = "#79e2b7"
 SELECTED = "#315766"
 
 
+def tsr_link(item):
+    return item.get("url") if item.get("source") != "CurseForge" else None
+
+
 class DesktopApp:
     def __init__(self, root):
         self.root = root
@@ -64,6 +68,8 @@ class DesktopApp:
         self.last_clipboard = ""
         self.import_legacy_queue()
         for item in self.items.values():
+            if not tsr_link(item):
+                continue
             if item["status"] == "Downloading":
                 item["status"] = "Paused"
             if item["status"] == "Checking":
@@ -340,7 +346,7 @@ class DesktopApp:
         queue_rows, library_rows = {}, {}
         installed_keys = {batch["item"] for batch in self.batches.values() if batch["files"]}
         for key, item in self.items.items():
-            if item.get("url") and item["status"] != "Complete":
+            if tsr_link(item) and item["status"] != "Complete":
                 queue_rows[key] = (item["name"], item.get("creator", ""), item["status"], item.get("detail", ""))
             if item["status"] != "Complete":
                 continue
@@ -497,7 +503,7 @@ class DesktopApp:
             for key, item in self.items.items():
                 if len(self.active) >= self.settings["workers"]:
                     break
-                if item["status"] != "Queued":
+                if item["status"] != "Queued" or not tsr_link(item):
                     continue
                 self.active.add(key)
                 item.update(status="Downloading", detail="Requesting ticket")
@@ -589,7 +595,7 @@ class DesktopApp:
         self.refresh()
 
     def export_links(self):
-        links = [self.items[key]["url"] for key in self.library_tree.selection() if self.items[key].get("url")]
+        links = [link for key in self.library_tree.selection() if (link := tsr_link(self.items[key]))]
         if not links:
             self.feedback.set("Select downloaded TSR items to export their links.")
             return
