@@ -113,15 +113,17 @@ def move_with_unique_name(source: Path, destination: Path) -> Path:
             number += 1
 
 def getDownloadCategory(filePath: str) -> tuple[str, str]:
-    fileNames = [os.path.basename(filePath), *_getArchiveFileNames(filePath)]
+    downloadName = os.path.basename(filePath)
+    archiveNames = _getArchiveFileNames(filePath)
+    fileNames = [downloadName, *archiveNames]
     extensions = {os.path.splitext(name)[1].lower() for name in fileNames}
-    searchableText = " ".join(fileNames)
 
     if extensions & TRAY_EXTENSIONS:
-        return "Tray Files", _getTraySubcategory(extensions, searchableText.lower())
+        return "Tray Files", _getTraySubcategory(extensions, " ".join(fileNames).lower())
 
     if extensions & MOD_EXTENSIONS:
-        return "Mod Files", _getModSubcategory(extensions, searchableText)
+        modNames = [downloadName, *(name for name in archiveNames if Path(name).suffix.lower() in MOD_EXTENSIONS)]
+        return "Mod Files", _getModSubcategory(extensions, " ".join(modNames))
 
     if os.path.splitext(filePath)[1].lower() in {".7z", ".rar", ".zip"}:
         return "Other Files", "Archives"
