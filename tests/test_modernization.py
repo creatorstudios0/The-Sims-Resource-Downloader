@@ -9,7 +9,7 @@ import zipfile
 
 import pytest
 from PySide6.QtCore import QAbstractAnimation, QPoint, Qt
-from PySide6.QtWidgets import QDialog, QMessageBox, QTableView
+from PySide6.QtWidgets import QDialog, QListWidget, QMessageBox, QTableView
 
 import qt_services
 import curseforge
@@ -591,6 +591,37 @@ def test_collections_persist_and_filter_independently(app_state, qtbot, tmp_path
     assert window.library_model.rowCount() == 0
     window.clear_library_filters()
     assert window.library_model.rowCount() == 2
+
+
+def test_notifications_keep_the_selected_alert_in_view(app_state, monkeypatch, qtbot):
+    _, window = app_state
+    history = window.notifications
+    for index in range(history.entries.maxlen):
+        history.add("info", f"Alert {index}")
+
+    def read_history(dialog):
+        dialog.show()
+        alerts = dialog.findChild(QListWidget)
+        qtbot.waitUntil(lambda: alerts.verticalScrollBar().maximum() > 0)
+        selected = alerts.item(50)
+        alerts.setCurrentItem(selected)
+        alerts.scrollToItem(selected, QListWidget.ScrollHint.PositionAtTop)
+        top = alerts.itemAt(QPoint(0, 0))
+
+        history.add("success", "Download complete")
+
+        assert alerts.currentItem() is selected
+        assert alerts.itemAt(QPoint(0, 0)) is top
+        assert alerts.item(0).text().endswith("Download complete")
+        assert alerts.count() == history.entries.maxlen
+        assert alerts.item(alerts.count() - 1).text().endswith("Alert 1")
+
+        alerts.scrollToTop()
+        history.add("success", "Install complete")
+        assert alerts.itemAt(QPoint(0, 0)).text().endswith("Install complete")
+
+    monkeypatch.setattr(QDialog, "exec", read_history)
+    window.open_notifications()
 
 
 def test_activity_filters_and_popup_preference(app_state):

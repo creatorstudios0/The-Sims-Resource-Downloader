@@ -108,7 +108,7 @@ class Notifications:
         self.control = control
         self.entries = deque(maxlen=100)
         self.unread = 0
-        self.refresh_dialog = None
+        self.add_to_dialog = None
         self.update_label()
 
     def update_label(self):
@@ -118,9 +118,10 @@ class Notifications:
         self.control.setToolTip("Open session notifications (Ctrl+Shift+N)")
 
     def add(self, level, message):
-        self.entries.appendleft((datetime.now().strftime("%H:%M"), level.upper(), message))
-        if self.refresh_dialog:
-            self.refresh_dialog()
+        entry = (datetime.now().strftime("%H:%M"), level.upper(), message)
+        self.entries.appendleft(entry)
+        if self.add_to_dialog:
+            self.add_to_dialog(entry)
         else:
             self.unread = min(100, self.unread + 1)
             self.update_label()
@@ -140,27 +141,45 @@ class Notifications:
         layout.addWidget(empty)
         layout.addWidget(entries, 1)
 
-        def render():
-            entries.clear()
+        def update_visibility():
             empty.setVisible(not self.entries)
             entries.setVisible(bool(self.entries))
-            for stamp, level, message in self.entries:
-                item = QListWidgetItem(f"{stamp}  ·  {level.title()}\n{message}")
-                item.setForeground(QColor(LEVELS.get(level, LEVELS["INFO"])))
-                entries.addItem(item)
             clear.setEnabled(bool(self.entries))
+
+        def make_item(entry):
+            stamp, level, message = entry
+            item = QListWidgetItem(f"{stamp}  ·  {level.title()}\n{message}")
+            item.setForeground(QColor(LEVELS.get(level, LEVELS["INFO"])))
+            return item
+
+        def prepend(entry):
+            following = entries.verticalScrollBar().value() == 0
+            anchor = entries.itemAt(0, 0)
+            entries.insertItem(0, make_item(entry))
+            if entries.count() > len(self.entries):
+                oldest = entries.takeItem(entries.count() - 1)
+                if anchor is oldest:
+                    anchor = None
+            update_visibility()
+            if following:
+                entries.scrollToTop()
+            elif anchor is not None:
+                entries.scrollToItem(anchor, QListWidget.ScrollHint.PositionAtTop)
 
         def clear_all():
             self.entries.clear()
             self.unread = 0
             self.update_label()
-            render()
+            entries.clear()
+            update_visibility()
 
         clear = button("Clear notifications", clear_all)
         layout.addLayout(row(clear, None, button("Close", dialog.accept)))
-        render()
-        self.refresh_dialog = render
+        for entry in self.entries:
+            entries.addItem(make_item(entry))
+        update_visibility()
+        self.add_to_dialog = prepend
         try:
             dialog.exec()
         finally:
-            self.refresh_dialog = None
+            self.add_to_dialog = None
