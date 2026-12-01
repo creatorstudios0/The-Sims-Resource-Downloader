@@ -8,7 +8,8 @@ from unittest.mock import Mock
 import zipfile
 
 import pytest
-from PySide6.QtCore import QAbstractAnimation, QPoint, Qt
+from PySide6.QtCore import QAbstractAnimation, QBuffer, QIODevice, QPoint, Qt
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QDialog, QMessageBox, QTableView
 
 import qt_services
@@ -319,6 +320,58 @@ def test_discover_search_and_install(app_state, qtbot, tmp_path, monkeypatch):
     assert window.queue_cells("cf-42-27")[2] == "CurseForge"
     assert "test-key" not in service.path.read_text(encoding="utf-8")
     assert curseforge.latest_file(dict(project, allowModDistribution=False)) is None
+
+
+@pytest.mark.parametrize("valid_images", [True, False])
+def test_new_thumbnails_load_after_many_previews(app_state, qtbot, monkeypatch, valid_images):
+    service, window = app_state
+    job = Mock()
+    monkeypatch.setattr(service, "job", job)
+    image = QImage(8, 8, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.blue)
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert image.save(buffer, "PNG")
+    data = bytes(buffer.data()) if valid_images else b"invalid image data"
+
+    for index in range(129):
+        key = str(index)
+        service.items[key] = {"thumbnail": f"https://www.thesimsresource.com/images/{key}.png"}
+        window.request_thumbnail(key)
+        window.request_thumbnail(key)
+        qtbot.waitUntil(lambda: job.call_count == index + 1)
+        assert job.call_args.args[0] == f"thumbnail:{key}"
+        window.job_done(f"thumbnail:{key}", (data, None))
+
+    assert len(window.thumbnails) <= 128
+    if valid_images:
+        assert "128" in window.queue_model.icons
+        assert "0" not in window.queue_model.icons
+        window.request_thumbnail("0")
+        qtbot.waitUntil(lambda: job.call_count == 130)
+        assert job.call_args.args[0] == "thumbnail:0"
+
+
+def test_library_list_reuses_the_download_queue_thumbnail(app_state, tmp_path, monkeypatch):
+    service, window = app_state
+    item = service.items["123"] = {
+        "name": "Example mod", "url": URL, "status": "Downloading",
+    }
+    service.publish(persist=False)
+    image = QPixmap(8, 8)
+    image.fill(Qt.GlobalColor.blue)
+    monkeypatch.setattr(window, "decode_thumbnail", lambda _: image)
+    window.job_done("thumbnail:123", (b"image", None))
+    assert "123" in window.queue_model.icons
+
+    path = tmp_path / "example.package"
+    path.write_bytes(b"mod")
+    item.update(status="Complete", path=str(path))
+    service.publish(persist=False)
+
+    row = window.library_model.index(window.library_model.indices["123"], 0)
+    glyph = row.data(Qt.ItemDataRole.DecorationRole)
+    assert glyph is not None and not glyph.isNull()
 
 
 def test_console_shows_background_activity(app_state, qtbot, caplog):
