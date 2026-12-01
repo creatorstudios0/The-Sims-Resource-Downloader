@@ -1,4 +1,5 @@
 """Qt workspace for the existing TSR downloader and Sims 4 installer."""
+from collections import OrderedDict
 from datetime import datetime, timedelta
 from pathlib import Path
 import csv
@@ -46,6 +47,8 @@ NAV = [
     ("Settings", "settings", "Manage folders, downloads, library scanning, and appearance."),
 ]
 LOCAL_FILES = "Sims 4 content (*.zip *.package *.ts4script *.trayitem *.blueprint *.bpi *.hhi *.sgi *.householdbinary *.room *.rmi)"
+THUMBNAIL_CACHE_SIZE = 128
+THUMBNAIL_PENDING_LIMIT = 16
 
 
 def local_date(value):
@@ -84,8 +87,8 @@ class MainWindow(QMainWindow):
         self.profile = None
         self.collection = None
         self.library_entries = {}
-        self.thumbnails = {}
-        self.thumbnail_requested = set()
+        self.thumbnails = OrderedDict()
+        self.thumbnail_pending = set()
         self.website_previews = set()
         self.website_review = False
         self.setup()
@@ -976,6 +979,8 @@ class MainWindow(QMainWindow):
                 category = current.get(self.category_key(file))
                 records[key] = dict(file, origin="scan", category=category or file["category"], inferred=not category)
         self.library_entries = records
+        for removed in self.library_model.icons.keys() - records.keys():
+            self.library_model.set_icon(removed, None)
         query = self.search.text().strip().casefold()
         category = self.category_filter.currentText()
         categories = ["All categories", *sorted({record.get("category", "Other") for record in records.values()})]
@@ -1726,34 +1731,53 @@ class MainWindow(QMainWindow):
 
     def request_thumbnail(self, key):
         url = self.s.items.get(key, {}).get("thumbnail")
-        if url and key not in self.thumbnail_requested and len(self.thumbnail_requested) < 128 and not self.closing:
-            self.thumbnail_requested.add(key)
-            QTimer.singleShot(0, lambda: self.s.job("thumbnail:" + key, fetch_thumbnail, url))
-
-    def thumbnail_ready(self, key, data):
-        if not data:
+        if not url or self.closing:
             return
+        if key in self.thumbnails:
+            self.thumbnails.move_to_end(key)
+        elif key not in self.thumbnail_pending and len(self.thumbnail_pending) < THUMBNAIL_PENDING_LIMIT:
+            self.thumbnail_pending.add(key)
+            QTimer.singleShot(0, self, lambda: self.s.job("thumbnail:" + key, fetch_thumbnail, url))
+
+    @staticmethod
+    def decode_thumbnail(data):
+        if not data:
+            return None
         buffer = QBuffer()
         buffer.setData(data)
         buffer.open(QIODevice.OpenModeFlag.ReadOnly)
         reader = QImageReader(buffer)
         size = reader.size()
         if not size.isValid() or size.width() > 4096 or size.height() > 4096:
-            return
+            return None
         reader.setScaledSize(size.scaled(280, 168, Qt.AspectRatioMode.KeepAspectRatio))
         image = QPixmap.fromImage(reader.read())
-        if image.isNull():
-            return
+        return None if image.isNull() else image
+
+    def thumbnail_ready(self, key, data):
+        self.thumbnail_pending.discard(key)
+        image = self.decode_thumbnail(data)
+        # Remember failed previews too, so a visible card doesn't retry on every refresh.
         self.thumbnails[key] = image
-        glyph = QIcon(image)
+        if len(self.thumbnails) > THUMBNAIL_CACHE_SIZE:
+            expired, previous = self.thumbnails.popitem(last=False)
+            if previous is not None:
+                self.set_thumbnail_icon(expired, None)
+        if image is not None:
+            self.set_thumbnail_icon(key, QIcon(image))
+            self.library_actions()
+
+    def set_thumbnail_icon(self, key, glyph):
         self.queue_model.set_icon(key, glyph)
+        matching = set()
         for library_key, record in self.library_entries.items():
             if record.get("item") == key:
+                matching.add(library_key)
                 self.library_model.set_icon(library_key, glyph)
+        grid_icon = glyph if glyph is not None else icon("library", ACCENT)
         for index, (library_key, _) in enumerate(getattr(self, "grid_rows", None) or []):
-            if self.library_entries.get(library_key, {}).get("item") == key:
-                self.grid_model.item(index).setIcon(glyph)
-        self.library_actions()
+            if library_key in matching:
+                self.grid_model.item(index).setIcon(grid_icon)
 
     def job_done(self, job, result):
         value, error = result

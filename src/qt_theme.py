@@ -292,7 +292,10 @@ class Rows(QAbstractTableModel):
         self.endResetModel()
 
     def set_icon(self, key, glyph):
-        self.icons[key] = glyph
+        if glyph is None:
+            self.icons.pop(key, None)
+        else:
+            self.icons[key] = glyph
         if key in self.indices:
             index = self.index(self.indices[key], 0)
             self.dataChanged.emit(index, index, [Qt.ItemDataRole.DecorationRole])
