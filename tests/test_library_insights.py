@@ -3,8 +3,11 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from tempfile import TemporaryDirectory
+import errno
 import json
+import os
 import unittest
+from unittest.mock import patch
 
 from library_insights import scan_inventory, write_report, format_summary
 
@@ -48,6 +51,24 @@ class InventoryTests(unittest.TestCase):
         report = scan_inventory(self.mods / "missing")
         self.assertEqual(report["total_files"], 0)
         self.assertEqual(len(report["warnings"]), 1)
+
+    def test_unreadable_folder_reports_warning_and_keeps_readable_files(self):
+        (self.mods / "visible.package").write_bytes(b"test")
+        blocked = self.mods / "blocked"
+        blocked.mkdir()
+        real_scandir = os.scandir
+
+        def scandir(path):
+            if Path(path) == blocked:
+                raise PermissionError(errno.EACCES, "Access denied", str(blocked))
+            return real_scandir(path)
+
+        with patch("library_insights.os.scandir", side_effect=scandir):
+            report = scan_inventory(self.mods)
+
+        self.assertEqual([file["relative_path"] for file in report["files"]], ["visible.package"])
+        self.assertEqual(len(report["warnings"]), 1)
+        self.assertIn(str(blocked), report["warnings"][0])
 
     def test_max_files_limit(self):
         for name in ("one.package", "two.package"):

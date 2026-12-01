@@ -1,6 +1,6 @@
 from __future__ import annotations
 import os, zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from config import CONFIG
 from logger import logger
 
@@ -126,17 +126,23 @@ def getDownloadCategory(filePath: str) -> tuple[str, str]:
     return "Other Files", "Misc"
 
 
+def zip_content_name(entry: zipfile.ZipInfo) -> str:
+    """Return the basename of a ZIP entry that contains user content."""
+    path = PureWindowsPath(entry.filename)
+    if (entry.is_dir() or entry.filename.endswith("\\")
+            or "__MACOSX" in path.parts[:-1] or path.name.startswith("._")
+            or path.name == ".DS_Store"):
+        return ""
+    return path.name
+
+
 def _getArchiveFileNames(filePath: str) -> list[str]:
     if not zipfile.is_zipfile(filePath):
         return []
 
     try:
         with zipfile.ZipFile(filePath) as archive:
-            return [
-                os.path.basename(name)
-                for name in archive.namelist()
-                if not name.endswith("/")
-            ]
+            return [name for entry in archive.infolist() if (name := zip_content_name(entry))]
     except zipfile.BadZipFile:
         return []
 
