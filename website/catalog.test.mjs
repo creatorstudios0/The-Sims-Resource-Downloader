@@ -1,8 +1,72 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import worker from "./dist/server/index.js";
 
 const req = (path, env) => worker.fetch(new Request("https://catalog.example" + path), env);
+
+test("a failed page request retains the visible catalog and can be retried", async () => {
+  const elements = new Map();
+  function element() {
+    return {
+      children: [], dataset: {}, value: "",
+      addEventListener(event, action) { this[event] = action; },
+      append(child) { this.children.push(child); },
+      remove() { this.removed = true; },
+      setAttribute() {}, removeAttribute() {}, scrollIntoView() {},
+    };
+  }
+  let displayedUrl;
+  let pageTwoAttempts = 0;
+  const script = await (await req("/assets/site.js")).text();
+  runInNewContext(script, {
+    AbortController, URLSearchParams,
+    location: new URL("https://catalog.example/?category=Lots&page=2#catalog"),
+    history: { replaceState: (_, title, url) => { displayedUrl = url; } },
+    document: {
+      body: { dataset: { mode: "sample", view: "browse" } },
+      createElement: element,
+      getElementById(id) {
+        if (!elements.has(id)) elements.set(id, element());
+        return elements.get(id);
+      },
+    },
+    fetch: async path => {
+      const url = new URL(path, "https://catalog.example");
+      const page = url.searchParams.get("page") ?? "1";
+      assert.equal(url.searchParams.get("category"), "Lots");
+      if (page === "2" && ++pageTwoAttempts === 2) {
+        return Response.json({ error: "Catalog temporarily unavailable" }, { status: 503 });
+      }
+      return Response.json({
+        items: [{ id: page, name: "Result on page " + page, category: "Lots" }],
+        next: page === "1", total: 2,
+      });
+    },
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  assert.match(elements.get("results").innerHTML, /Result on page 2/);
+  elements.get("previous").click();
+  await settle();
+  assert.match(elements.get("results").innerHTML, /Result on page 1/);
+  elements.get("next").click();
+  await settle();
+  assert.equal(displayedUrl, "/?category=Lots#catalog");
+  assert.match(elements.get("results").innerHTML, /Result on page 1/);
+  assert.equal(elements.get("pagination").hidden, false);
+  assert.equal(elements.get("page-label").textContent, "Page 1");
+  assert.match(elements.get("results-status").textContent, /Catalog temporarily unavailable/);
+
+  const retry = elements.get("results").children.at(-1);
+  assert.equal(retry.textContent, "Try again");
+  retry.onclick();
+  await settle();
+  assert.equal(retry.removed, true);
+  assert.match(elements.get("results").innerHTML, /Result on page 2/);
+  assert.equal(displayedUrl, "/?category=Lots&page=2#catalog");
+  assert.equal(elements.get("next").disabled, true);
+});
 
 test("sample catalog pages, filters, search and artwork", async () => {
   const first = await (await req("/api/catalog")).json();

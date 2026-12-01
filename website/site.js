@@ -63,6 +63,8 @@ if (isBrowse) {
   let category = allCategories.includes(stored.get("category")) ? stored.get("category") : "All";
   let page = Math.max(1, Number.parseInt(stored.get("page"), 10) || 1);
   let request;
+  let renderedFilters;
+  let retry;
 
   for (const group of allCategories) {
     const control = document.createElement("button");
@@ -79,26 +81,39 @@ if (isBrowse) {
       if (control.value.trim()) values.set(name, control.value.trim());
     }
     if (category !== "All") values.set("category", category);
-    if (page !== 1) values.set("page", page);
     return values;
   }
 
-  async function update(scroll = false) {
+  async function update(targetPage = page, scroll = false) {
     request?.abort();
+    retry?.remove();
+    retry = null;
     request = new AbortController();
     const signal = request.signal;
-    const params = query().toString();
-    history.replaceState(null, "", location.pathname + (params ? "?" + params : "") + location.hash);
+    const values = query();
+    const filters = values.toString();
+    if (targetPage !== 1) values.set("page", targetPage);
+    const params = values.toString();
+    const url = location.pathname + (params ? "?" + params : "") + location.hash;
+    const keepResults = scroll && renderedFilters === filters;
+    if (!keepResults) {
+      renderedFilters = undefined;
+      page = targetPage;
+      history.replaceState(null, "", url);
+      $("pagination").hidden = true;
+    }
     for (const control of $("categories").children) {
       control.setAttribute("aria-pressed", control.dataset.category === category);
     }
     $("results-status").textContent = "Loading catalog…";
-    $("pagination").hidden = true;
     $("results").setAttribute("aria-busy", "true");
     try {
       const data = apache ? await searchApache(new URLSearchParams(params))
         : await get(catalogUrl + (params ? "?" + params : ""), signal);
       if (signal.aborted) return;
+      if (keepResults) history.replaceState(null, "", url);
+      page = targetPage;
+      renderedFilters = filters;
       $("results-status").textContent = Number.isInteger(data.total)
         ? data.total.toLocaleString() + (data.total === 1 ? " resource" : " resources")
         : (data.items.length ? "Page " + page : "No matches on this page");
@@ -117,12 +132,15 @@ if (isBrowse) {
       if (scroll) $("catalog").scrollIntoView();
     } catch (error) {
       if (signal.aborted) return;
-      $("results").innerHTML = "";
-      $("results-status").textContent = error.message;
-      const retry = document.createElement("button");
+      if (!keepResults) $("results").innerHTML = "";
+      $("results-status").textContent = keepResults
+        ? "Could not load page " + targetPage + ". Showing page " + page + ". " + error.message
+        : error.message;
+      retry = document.createElement("button");
+      retry.type = "button";
       retry.className = "btn secondary";
       retry.textContent = "Try again";
-      retry.onclick = () => update();
+      retry.onclick = () => update(targetPage, scroll);
       $("results").append(retry);
     } finally {
       if (!signal.aborted) $("results").removeAttribute("aria-busy");
@@ -146,8 +164,8 @@ if (isBrowse) {
     page = 1;
     update();
   });
-  $("previous").addEventListener("click", () => { if (page > 1) { page--; update(true); } });
-  $("next").addEventListener("click", () => { page++; update(true); });
+  $("previous").addEventListener("click", () => { if (page > 1) update(page - 1, true); });
+  $("next").addEventListener("click", () => update(page + 1, true));
   update();
 } else {
   const back = '<a class="back" href="' + (apache ? './#catalog' : '/#catalog') + '">Back to Discover</a>';
