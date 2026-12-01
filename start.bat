@@ -1,6 +1,7 @@
 @echo off
-setlocal enabledelayedexpansion
-cd /d "%~dp0"
+setlocal DisableDelayedExpansion
+cd /d "%~dp0" || exit /b 1
+setlocal EnableDelayedExpansion
 
 rem Use smaller dependencies for console-only commands.
 set "REQUIREMENTS_FILE=requirements.txt"
