@@ -1,3 +1,4 @@
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -6,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 from requests import HTTPError
 
-from TSRDownload import TSRDownload
+from TSRDownload import TSRDownload, _print_progress
 
 
 class DownloadResumeTests(TestCase):
@@ -132,3 +133,16 @@ class DownloadResumeTests(TestCase):
 
         get.assert_called_once()
         probe.close.assert_called_once_with()
+
+
+
+class DownloadProgressTests(TestCase):
+    def test_legacy_encoding_accepts_redirected_progress(self):
+        capture = BytesIO()
+        with TextIOWrapper(capture, encoding="cp1252") as stdout:
+            with patch("sys.stdout", stdout), patch.dict("TSRDownload.CONFIG", {"colorConsole": False}):
+                _print_progress("Mod \u2603.package", 3, 6)
+            message = capture.getvalue().decode("cp1252")
+
+        self.assertIn("Mod ?.package", message)
+        self.assertIn("[############-------------] 50.0%", message)

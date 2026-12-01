@@ -1,5 +1,6 @@
 from __future__ import annotations
 import requests, time, os, re
+import sys
 from TSRUrl import TSRUrl
 from logger import logger
 from exceptions import *
@@ -55,7 +56,13 @@ def _print_progress(fileName: str, downloaded: int, total: int) -> None:
         # Content-Length unknown — just show bytes so far
         line = f"\r{prefix} {fileName}  {_fmt_bytes(downloaded)} downloaded"
 
-    print(line, end="", flush=True)
+    try:
+        print(line, end="", flush=True)
+    except UnicodeEncodeError:
+        # Redirected Windows output can use a code page without the progress glyphs.
+        encoding = sys.stdout.encoding or "ascii"
+        line = line.replace("\u2588", "#").replace("\u2591", "-")
+        print(line.encode(encoding, errors="replace").decode(encoding), end="", flush=True)
 
 
 class TSRDownload:
