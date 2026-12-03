@@ -68,7 +68,8 @@ def release_info():
         "https://api.github.com/repos/creatorstudios0/The-Sims-Resource-Downloader/releases/latest",
         timeout=(5, 10), headers={"Accept": "application/vnd.github+json"},
     ) as response:
-        response.raise_for_status()
+        if response.status_code >= 400:
+            raise ValueError(f"GitHub release check returned HTTP {response.status_code}.")
         return response.json().get("tag_name") or "Unknown version"
 
 
@@ -475,7 +476,7 @@ class LibraryService(QObject):
             error = "Cancelled"
         except Exception as exc:
             error = failure_message(exc)
-            if getattr(getattr(exc, "response", None), "status_code", None) == 429:
+            if action in {"download", "lookup"} and getattr(getattr(exc, "response", None), "status_code", None) == 429:
                 self.paused = True
             logger.warning("%s failed: %s", action, error)
         if action == "job":
