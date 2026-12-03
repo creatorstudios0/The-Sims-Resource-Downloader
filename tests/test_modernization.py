@@ -1,4 +1,5 @@
 from concurrent.futures import Future
+from contextlib import nullcontext
 import json
 import logging
 from pathlib import Path
@@ -8,6 +9,7 @@ from unittest.mock import Mock
 import zipfile
 
 import pytest
+import requests
 from PySide6.QtCore import QAbstractAnimation, QPoint, Qt
 from PySide6.QtWidgets import QDialog, QMessageBox, QTableView
 
@@ -88,6 +90,23 @@ def test_desktop_switches_keep_preferences_in_sync(app_state, qtbot, monkeypatch
     assert service.settings["watch"] == initial
     saved = json.loads(service.path.read_text(encoding="utf-8"))
     assert saved["settings"]["watch"] == initial
+
+
+def test_release_rate_limit_leaves_download_queue_running(app_state, qtbot, monkeypatch, caplog):
+    service, window = app_state
+    response = requests.Response()
+    response.status_code = 429
+    response.url = "https://api.github.com/repos/example/project/releases/latest"
+    monkeypatch.setattr(qt_services.requests, "get", lambda *_args, **_kwargs: nullcontext(response))
+    monkeypatch.setattr(window, "confirm", lambda *_: False)
+    service.set_paused(False)
+
+    window.check_releases()
+    qtbot.waitUntil(lambda: window.release_status.text() == "Release check unavailable")
+
+    assert not service.paused
+    assert window.pause_button.text() == "Pause queue"
+    assert "GitHub release check returned HTTP 429." in caplog.text
 
 
 def test_import_dependencies_progress_retry_and_pause(app_state, qtbot, monkeypatch):

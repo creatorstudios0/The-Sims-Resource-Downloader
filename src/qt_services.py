@@ -68,7 +68,8 @@ def release_info():
         "https://api.github.com/repos/creatorstudios0/The-Sims-Resource-Downloader/releases/latest",
         timeout=(5, 10), headers={"Accept": "application/vnd.github+json"},
     ) as response:
-        response.raise_for_status()
+        if response.status_code >= 400:
+            raise ValueError(f"GitHub release check returned HTTP {response.status_code}.")
         return response.json().get("tag_name") or "Unknown version"
 
 
@@ -314,6 +315,9 @@ class LibraryService(QObject):
             raise ValueError("Wait for downloads and file operations to finish before restoring a profile.")
         state = read_state(snapshot)
         state.setdefault("settings", {})["website_links"] = self.settings["website_links"]
+        # Content ZIPs have their own lifecycle outside the profile snapshots.
+        if "lastContentBackup" in self.state:
+            state["lastContentBackup"] = self.state["lastContentBackup"]
         self.backups.save(self.state)
         save_json(self.path, state)
         self.load_state(state)
@@ -472,7 +476,7 @@ class LibraryService(QObject):
             error = "Cancelled"
         except Exception as exc:
             error = failure_message(exc)
-            if getattr(getattr(exc, "response", None), "status_code", None) == 429:
+            if action in {"download", "lookup"} and getattr(getattr(exc, "response", None), "status_code", None) == 429:
                 self.paused = True
             logger.warning("%s failed: %s", action, error)
         if action == "job":
