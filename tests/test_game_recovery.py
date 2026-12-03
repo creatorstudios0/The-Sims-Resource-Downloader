@@ -141,3 +141,38 @@ def test_backup_worker_updates_receipt(tmp_path, qtbot, monkeypatch):
     assert Path(service.state["lastContentBackup"]["path"]) == output
     assert not service.mutating_files()
     service.shutdown()
+
+
+@pytest.mark.parametrize("snapshot_has_backup", [False, True])
+def test_restore_profile_keeps_latest_content_backup(tmp_path, qtbot, monkeypatch, snapshot_has_backup):
+    monkeypatch.setattr(qt_services, "detect_game", lambda: None)
+    game = tmp_path / "game"
+    mods = game / "Mods"
+    mods.mkdir(parents=True)
+    (mods / "outfit.package").write_bytes(b"test")
+    service = qt_services.LibraryService(tmp_path / "state.json")
+    try:
+        service.state["game"] = str(game)
+        service.settings["auto_scan"] = False
+        if snapshot_has_backup:
+            service.state["lastContentBackup"] = backup_content(game, mods, tmp_path / "older.zip")
+        service.profiles["Saved group"] = []
+        service.save()
+        snapshot = service.backups.snapshots()[0]
+        service.profiles.clear()
+
+        latest = tmp_path / "latest.zip"
+        service.create_content_backup(latest)
+        qtbot.waitUntil(lambda: not service.mutating_files())
+        window = MainWindow(service)
+        qtbot.addWidget(window)
+        qtbot.waitUntil(lambda: not service.jobs)
+        service.restore_backup(snapshot)
+
+        assert service.profiles == {"Saved group": []}
+        assert latest.name in window.backup_summary.text()
+        assert window.backup_open.isEnabled()
+        saved = json.loads(service.path.read_text(encoding="utf-8"))
+        assert Path(saved["lastContentBackup"]["path"]) == latest
+    finally:
+        service.shutdown()

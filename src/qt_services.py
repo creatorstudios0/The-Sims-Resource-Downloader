@@ -314,6 +314,9 @@ class LibraryService(QObject):
             raise ValueError("Wait for downloads and file operations to finish before restoring a profile.")
         state = read_state(snapshot)
         state.setdefault("settings", {})["website_links"] = self.settings["website_links"]
+        # Content ZIPs have their own lifecycle outside the profile snapshots.
+        if "lastContentBackup" in self.state:
+            state["lastContentBackup"] = self.state["lastContentBackup"]
         self.backups.save(self.state)
         save_json(self.path, state)
         self.load_state(state)
