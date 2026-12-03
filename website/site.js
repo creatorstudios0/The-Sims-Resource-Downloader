@@ -24,12 +24,14 @@ async function getApacheCatalog() {
 
 async function searchApache(params) {
   const data = await getApacheCatalog();
-  const value = key => (params.get(key) || "").toLowerCase();
-  const found = data.filter(item => (!value("category") || item.category.toLowerCase() === value("category")) &&
-    (!value("creator") || item.creator.toLowerCase().includes(value("creator"))) &&
-    (!value("style") || item.style.toLowerCase() === value("style")) &&
-    (!value("pack") || item.packs?.some(pack => pack.toLowerCase() === value("pack"))) &&
-    [item.name, item.creator, item.summary, item.category].join(" ").toLowerCase().includes(value("q")));
+  const fold = text => typeof text === "string" ? text.trim().toLowerCase() : "";
+  const [category, creator, style, pack, query] = ["category", "creator", "style", "pack", "q"]
+    .map(key => fold(params.get(key)));
+  const found = data.filter(item => (!category || fold(item.category) === category) &&
+    (!creator || fold(item.creator).includes(creator)) &&
+    (!style || fold(item.style) === style) &&
+    (!pack || (Array.isArray(item.packs) && item.packs.some(name => fold(name) === pack))) &&
+    fold([item.name, item.creator, item.summary, item.category].join(" ")).includes(query));
   const start = (Number(params.get("page") || 1) - 1) * 6;
   return { items: found.slice(start, start + 6), total: found.length, next: start + 6 < found.length };
 }

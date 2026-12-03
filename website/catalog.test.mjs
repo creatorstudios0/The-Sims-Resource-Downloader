@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import worker from "./dist/server/index.js";
 
 const req = (path, env) => worker.fetch(new Request("https://catalog.example" + path), env);
@@ -18,6 +19,44 @@ test("sample catalog pages, filters, search and artwork", async () => {
   const packs = await (await req("/api/catalog?pack=Cottage%20Living")).json();
   assert.deepEqual(packs.items.map(item => item.id), ["ivybrook-cottage"]);
   assert.equal((await req("/assets/catalog-art.jpg")).headers.get("content-type"), "image/jpeg");
+});
+
+test("Apache Discover filters edited listings with missing metadata", async () => {
+  const script = await (await req("/assets/site.js")).text();
+  const items = [
+    { id: "cottage", name: "Garden Cottage" },
+    { id: "waves", name: "Soft Waves", category: "Hair", creator: "Marigold Studio", style: "Alpha", packs: ["Base game"] },
+  ];
+
+  for (const filter of ["category=Hair", "creator=marigold", "style=Alpha", "pack=Base+game"]) {
+    const elements = new Map();
+    const element = id => {
+      if (!elements.has(id)) {
+        elements.set(id, {
+          value: "", children: [], dataset: {},
+          append(child) { this.children.push(child); },
+          addEventListener() {}, setAttribute() {}, removeAttribute() {},
+        });
+      }
+      return elements.get(id);
+    };
+    const rendered = new Promise(resolve => { element("results").removeAttribute = resolve; });
+    runInNewContext(script, {
+      document: {
+        body: { dataset: { view: "browse", mode: "sample", host: "apache" } },
+        getElementById: element,
+        createElement: () => ({ dataset: {}, setAttribute() {} }),
+      },
+      location: new URL("https://catalog.example/sims4-mod-library/?" + filter),
+      history: { replaceState() {} },
+      fetch: async () => Response.json(items),
+      URLSearchParams, AbortController,
+    });
+    await rendered;
+    assert.equal(element("results-status").textContent, "1 resource", filter);
+    assert.match(element("results").innerHTML, /Soft Waves/);
+    assert.doesNotMatch(element("results").innerHTML, /Garden Cottage/);
+  }
 });
 
 test("sample details never hand off a file, invalid queries return an error", async () => {
